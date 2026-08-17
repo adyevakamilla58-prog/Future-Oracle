@@ -1,58 +1,106 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Future Oracle
+Future Oracle - это автоматизированный мониторинг космической погоды и прогнозирование вероятности геомагнитных бурь на основе данных NASA DONKI и нейросетевого анализа.
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+# Используемые данные
+NASA DONKI API (CME): Данные о выбросах корональной массы (Coronal Mass Ejection).
 
-## About Laravel
+Локальный фоллбэк (nasa_cme_local_sync): Резервный датасет на случай недоступности или блокировок шлюзов NASA API (ошибки 403 Forbidden).
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+Астрофизические сводки: Текстовые новости о солнечных вспышках для оценки контекста с помощью LLM.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+# Как запустить
+## Требования:
+PHP 8.2+ и Composer
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+Node.js 18+ и NPM
 
-## Learning Laravel
+MySQL 8.0+
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+Ollama (с моделью qwen2.5)
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+## Инструкция по запуску
+Установите зависимости:
+    composer install
+    npm install
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+Запустите локальную модель Qwen2.5:
+    ollama run qwen2.5
 
-## Agentic Development
+Настройте файл .env:
+    DB_CONNECTION=mysql
+    DB_HOST=127.0.0.1
+    DB_PORT=3306
+    DB_DATABASE=solar_storms
+    DB_USERNAME=root
+    DB_PASSWORD=
 
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+    NASA_API_KEY=DEMO_KEY
+    OLLAMA_ENDPOINT=http://localhost:11434
 
-```bash
-composer require laravel/boost --dev
+Выполните миграции:
+    php artisan migrate
 
-php artisan boost:install
-```
+Загрузите данные и сгенерируйте прогноз через Tinker:
+    php artisan tinker
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+В консоли Tinker:
+    app(App\Services\NasaApiService::class)->fetchCmeEvents();
+    app(App\Services\PredictionEngine::class)->generateStormPrediction();
 
-## Contributing
+Запустите сервер и сборку фронтенда:
+    php artisan serve
+    npm run dev
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+# Устройство базы данных
+## raw_data_logs
+Хранение сырых ответов от внешних API и сервисов:
+    id (bigint, primary key)  
+    source (string) - идентификатор источника данных  
+    payload (json) - исходный JSON-массив данных  
+    created_at / updated_at (timestamp)  
 
-## Code of Conduct
+## normalized_metrics
+Промежуточная обработка и агрегация показателей за конкретный день:  
+    id (bigint, primary key)  
+    target_date (date) - целевая дата нормализованных данных  
+    solar_wind_speed (float, nullable) - скорость солнечного ветра  
+    has_cme (boolean, default: false) - наличие выбросов корональной массы  
+    ai_sentiment_score (float, nullable) - балл анализа ии новостного фона  
+    created_at / updated_at (timestamp)  
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## predictions
+Результаты работы математического движка и итоговый прогноз:  
+    id (bigint, primary key)  
+    forecast_date (date) - дата, на которую сформирован прогноз  
+    probability (float) - итоговая вероятность геомагнитной бури  
+    confidence_score (float) - показатель уверенности алгоритма  
+    factors (json) - детализация взвешенных факторов риска  
+    status (enum: 'pending', 'success', 'failed', default: 'pending') - статус генерации прогноза  
+    risk_reason (text, nullable) - текстовое пояснение и выводы  
+    created_at / updated_at (timestamp)  
 
-## Security Vulnerabilities
+# Алгоритм расчёта
+Итоговая вероятность рассчитывается в сервисе PredictionEngine по формуле:
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+    TotalProbability=min(BaseRisk+CMEFactor+AIRiskScore,100)
+BaseRisk (Базовый риск): Константа = 5%.
 
-## License
+CMEFactor (Фактор CME): Зависит от количества обнаруженных выбросов (N 
+cme):
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+    min(N(cme)×15,45)
+AIRiskScore (Оценка ИИ): Надбавка риска (0–50%), рассчитываемая нейросетью на основе анализа новостного текста.
+
+# Какие цифры должны сходиться:
+При наличии 1 выброса CME (N 
+cme = 1) и значении от нейросети AIRiskScore=2%:
+
+Фактор:	                    Значение:
+Базовый риск	            +5%
+Активность CME (1 выброс)	+15%
+Анализ новостей (Qwen2.5)	+2%
+Итоговая вероятность	    22%
+
+# Использование AI
+Модель: Qwen2.5 (запущенная локально через Ollama).
+Сервис: App\Services\QwenAIService.
